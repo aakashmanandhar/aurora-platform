@@ -15,7 +15,14 @@ function Key({ style, label }: { style: CSSProperties; label: string }) {
   )
 }
 
-const percent = (row: SkillRow) => Math.round(row.skill_vs_recent_normal * 100)
+/** How much smaller the model's error is than the better of the two simple guesses. */
+const percent = (row: SkillRow) =>
+  Math.round((1 - row.mae_model_c / Math.min(row.mae_recent_normal_c, row.mae_persistence_c)) * 100)
+
+const lastSentence = (value: number) =>
+  value > 0
+    ? `Seven days ahead the gap shrinks to ${value}%.`
+    : 'By seven days ahead it does no better than a simple guess.'
 
 export function ModelCard() {
   const skill = useSkill()
@@ -34,9 +41,9 @@ export function ModelCard() {
       title="Can you trust the forecast?"
       takeaway={
         <>
-          Tested on {first.first_test_year} to {first.last_test_year}, weather it had never seen. One day ahead it
-          beat a simple guess by <strong className="font-semibold text-ink">{percent(first)}%</strong>, and seven
-          days ahead by only {percent(last)}%.
+          Tested on {first.first_test_year} to {first.last_test_year}, weather it had never seen. One day ahead its
+          error was <strong className="font-semibold text-ink">{percent(first)}% smaller</strong> than the better of
+          two simple guesses. {lastSentence(percent(last))}
         </>
       }
     >

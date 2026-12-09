@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 from datetime import UTC, datetime
 
 import requests
@@ -37,6 +38,25 @@ def checked(response: requests.Response, key: str) -> dict:
     return body
 
 
+def send(method: str, url: str, data: bytes, headers: dict, key: str) -> dict:
+    """Send one request to the website, retrying short outages such as a container restart."""
+    for attempt in range(1, 5):
+        try:
+            response = requests.request(method, url, data=data, headers=headers, timeout=60)
+        except requests.RequestException as exc:
+            error: Exception = exc
+        else:
+            # Client errors (a bad token, a rejected file) will not fix themselves, so stop at once.
+            if response.status_code < 500:
+                return checked(response, key)
+            error = RuntimeError(f"HTTP {response.status_code} from {url}")
+        if attempt == 4:
+            raise RuntimeError(f"Gave up after {attempt} attempts: {error}") from error
+        print(f"Attempt {attempt} failed ({error}), retrying in {30 * attempt} s")
+        time.sleep(30 * attempt)
+    raise AssertionError("unreachable")
+
+
 def deliver(out_dir: str, upload_url: str, token: str) -> None:
     """Send every exported file to the website, then ask it to publish them."""
     base = upload_url.rstrip("/")
@@ -44,17 +64,11 @@ def deliver(out_dir: str, upload_url: str, token: str) -> None:
 
     for table in TABLES:
         with open(os.path.join(out_dir, f"{table}.parquet"), "rb") as f:
-            reply = checked(
-                requests.put(f"{base}/internal/export/{table}", data=f.read(), headers=headers, timeout=60),
-                "staged",
-            )
+            reply = send("PUT", f"{base}/internal/export/{table}", f.read(), headers, "staged")
         print(f"delivered {table}: {reply['bytes']} bytes")
 
     with open(os.path.join(out_dir, "manifest.json"), "rb") as f:
-        reply = checked(
-            requests.post(f"{base}/internal/export/publish", data=f.read(), headers=headers, timeout=60),
-            "published",
-        )
+        reply = send("POST", f"{base}/internal/export/publish", f.read(), headers, "published")
     print(f"Website published {len(reply['published'])} tables, data through {reply['data_through']}")
 
 

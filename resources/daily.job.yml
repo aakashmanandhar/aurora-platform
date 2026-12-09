@@ -8,32 +8,46 @@ resources:
       email_notifications:
         on_failure:
           - ${workspace.current_user.userName}
+      # Stop a run that hangs, so the next morning's run is not blocked behind it.
+      timeout_seconds: 10800
+      max_concurrent_runs: 1
 
+      # Each stage retries once after ten minutes: most failures are a busy API or a slow start.
       tasks:
         - task_key: ingest
+          max_retries: 1
+          min_retry_interval_millis: 600000
           run_job_task:
             job_id: ${resources.jobs.aurora_ingestion.id}
 
         - task_key: bronze_silver
           depends_on:
             - task_key: ingest
+          max_retries: 1
+          min_retry_interval_millis: 600000
           pipeline_task:
             pipeline_id: ${resources.pipelines.aurora_medallion.id}
 
         - task_key: gold
           depends_on:
             - task_key: bronze_silver
+          max_retries: 1
+          min_retry_interval_millis: 600000
           run_job_task:
             job_id: ${resources.jobs.aurora_gold.id}
 
         - task_key: score
           depends_on:
             - task_key: gold
+          max_retries: 1
+          min_retry_interval_millis: 600000
           run_job_task:
             job_id: ${resources.jobs.aurora_ml_score.id}
 
         - task_key: serving
           depends_on:
             - task_key: score
+          max_retries: 1
+          min_retry_interval_millis: 600000
           run_job_task:
             job_id: ${resources.jobs.aurora_serving.id}

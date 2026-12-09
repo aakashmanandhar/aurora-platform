@@ -15,7 +15,10 @@ export type City = {
 }
 
 export type Health = {
-  status: string
+  /** "ok" while the newest export is under a day and a bit old, "stale" after that. */
+  status: 'ok' | 'stale'
+  age_hours: number
+  stale_after_hours: number
   exported_at: string
   data_through: string | null
 }

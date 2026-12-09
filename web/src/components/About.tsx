@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useCities, useHealth } from '../lib/api'
-import { toDate } from '../lib/format'
+import { formatDate, toDate } from '../lib/format'
 import { Card } from './Card'
 
 const REPO = 'https://github.com/aakashmanandhar/aurora-platform'
@@ -56,7 +56,7 @@ const SECTIONS: { icon: LucideIcon; title: string; summary: string; points: [str
   {
     icon: Table2,
     title: 'Modelling and data quality',
-    summary: 'A star schema built with dbt, with 23 automated tests on every run.',
+    summary: 'A star schema built with dbt, with 25 automated tests on every run.',
     points: [
       ['Star schema', 'Two dimensions (location and date) and a daily weather fact table, built incrementally with MERGE and stored with liquid clustering on city and date.'],
       ['Climate baseline', 'For every city and day of the year, the 1961 to 1990 average, spread and 90th percentile, smoothed over a 15-day window. This is the "usual" that everything is compared with.'],
@@ -98,8 +98,8 @@ const SECTIONS: { icon: LucideIcon; title: string; summary: string; points: [str
       ['Continuous deployment', 'Merging to main deploys jobs and pipelines to production with Databricks Asset Bundles. The web server checks the repository every five minutes and rebuilds its own containers when the website code changes, so no deployment credentials are stored anywhere.'],
       ['Two environments', 'Development and production are separate Unity Catalog catalogs built from the same code. Development uses a short city list and paused schedules, and cannot write to the live site.'],
       ['Infrastructure as code', 'Schemas and volumes are managed with Terraform, one workspace per environment.'],
-      ['Orchestration', 'One job runs every day at 05:30 UTC: ingest, pipeline, dbt, scoring, export and delivery, in that order. A failure at any stage stops the chain.'],
-      ['Monitoring and alerts', 'Two independent alarms. Databricks sends an email when any stage of the daily job fails. A separate scheduled GitHub workflow reads the live site from outside every morning and fails if the data is more than 30 hours old or the reply is not genuine API output.'],
+      ['Orchestration', 'One job runs every day at 05:30 UTC: ingest, pipeline, dbt, scoring, export and delivery, in that order. Each stage retries once after ten minutes, a city the API cannot reach is skipped rather than holding back the rest, and a failure that persists stops the chain.'],
+      ['Monitoring and alerts', 'Two independent alarms. Databricks sends an email when any stage of the daily job fails. A separate scheduled GitHub workflow reads the live site from outside every morning and fails if the data is more than 30 hours old or the reply is not genuine API output. If the data is ever late, the dashboard says so instead of presenting old figures as current.'],
       ['Secrets', 'Tokens live in a Databricks secret scope and in GitHub secrets, never in the repository.'],
     ],
   },
@@ -166,8 +166,11 @@ export function About() {
       <dl className="grid grid-cols-2 gap-4 @4xl:grid-cols-4">
         <Figure label="Cities loaded" value={total ? `${ready} of ${total}` : 'Loading'} />
         <Figure label="Daily weather records" value={records ? `About ${records.toLocaleString('en-GB')}` : 'Loading'} />
-        <Figure label="Automated data tests" value="23 on every run" />
-        <Figure label="Updated" value="Daily at 05:30 UTC" />
+        <Figure label="Automated data tests" value="25 on every run" />
+        <Figure
+          label="Last updated"
+          value={health.data ? formatDate(health.data.exported_at.slice(0, 10)) : 'Daily at 05:30 UTC'}
+        />
       </dl>
 
       <section aria-labelledby="pipeline-title" className="grid gap-3">

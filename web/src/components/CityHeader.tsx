@@ -11,12 +11,12 @@ type Props = {
 
 function Figure({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return (
-    <div className="rounded-2xl bg-surface px-5 py-4 ring-1 ring-rule">
+    <div className="rounded-2xl bg-surface px-4 py-3 ring-1 ring-rule sm:px-5 sm:py-4">
       <dt className="flex items-center gap-2 text-sm text-graphite">
         {icon}
         {label}
       </dt>
-      <dd className="mt-1 text-lg font-semibold tracking-tight">{value}</dd>
+      <dd className="mt-0.5 text-base font-semibold tracking-tight sm:mt-1 sm:text-lg">{value}</dd>
     </div>
   )
 }
@@ -62,7 +62,7 @@ export function CityHeader({ city, cities, onSelect }: Props) {
       </div>
 
       {city.has_history && (
-        <dl className="grid gap-4 sm:grid-cols-3">
+        <dl className="grid gap-3 sm:grid-cols-3 sm:gap-4">
           <Figure
             icon={<Thermometer className="size-4" aria-hidden="true" />}
             label="Last 30 days"

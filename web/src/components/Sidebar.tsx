@@ -76,47 +76,49 @@ export function Sidebar({ view, selectedId, onSelect }: Props) {
           </p>
         </div>
 
-        {cities.data && (
-          <div className="mx-auto w-full max-w-[300px]">
-            <Globe cities={cities.data} selectedId={selectedId} onSelect={onSelect} />
-          </div>
-        )}
+        <div className="grid items-center gap-5 md:grid-cols-2 lg:grid-cols-1">
+          {cities.data && (
+            <div className="mx-auto w-full max-w-[260px] sm:max-w-[300px]">
+              <Globe cities={cities.data} selectedId={selectedId} onSelect={onSelect} />
+            </div>
+          )}
 
-        {standouts.length > 0 && (
-          <section aria-labelledby="standouts-title">
-            <h2 id="standouts-title" className="text-sm font-medium text-white/60">
-              Furthest from usual over the last 30 days
-            </h2>
-            <ul className="-mx-3 mt-2 grid gap-0.5">
-              {standouts.map((city, i) => (
-                <motion.li
-                  key={city.location_id}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.4, delay: i * 0.08, ease: 'easeOut' }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelect(city.location_id)}
-                    aria-pressed={view === 'dashboard' && city.location_id === selectedId}
-                    className="group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-white/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aurora-teal aria-pressed:bg-white/10"
+          {standouts.length > 0 && (
+            <section aria-labelledby="standouts-title">
+              <h2 id="standouts-title" className="text-sm font-medium text-white/60">
+                Furthest from usual over the last 30 days
+              </h2>
+              <ul className="-mx-3 mt-2 grid gap-0.5">
+                {standouts.map((city, i) => (
+                  <motion.li
+                    key={city.location_id}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.4, delay: i * 0.08, ease: 'easeOut' }}
                   >
-                    <span
-                      className="size-2.5 shrink-0 rounded-full ring-1 ring-white/60"
-                      style={{ background: anomalyColor(city.anomaly_30d_c) }}
-                      aria-hidden="true"
-                    />
-                    <span className="font-medium">{city.city}</span>
-                    <span className="ml-auto font-condensed text-white/80">{describeAnomaly(city.anomaly_30d_c!)}</span>
-                    <ChevronRight className="size-4 text-white/40 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                  </button>
-                </motion.li>
-              ))}
-            </ul>
-          </section>
-        )}
+                    <button
+                      type="button"
+                      onClick={() => onSelect(city.location_id)}
+                      aria-pressed={view === 'dashboard' && city.location_id === selectedId}
+                      className="group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-white/8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aurora-teal aria-pressed:bg-white/10"
+                    >
+                      <span
+                        className="size-2.5 shrink-0 rounded-full ring-1 ring-white/60"
+                        style={{ background: anomalyColor(city.anomaly_30d_c) }}
+                        aria-hidden="true"
+                      />
+                      <span className="font-medium">{city.city}</span>
+                      <span className="ml-auto font-condensed text-white/80">{describeAnomaly(city.anomaly_30d_c!)}</span>
+                      <ChevronRight className="size-4 text-white/40 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                    </button>
+                  </motion.li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
 
-        <div className="mt-auto">
+        <div className="mt-auto hidden lg:block">
           <Credits />
         </div>
       </div>

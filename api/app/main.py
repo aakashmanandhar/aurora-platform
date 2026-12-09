@@ -5,6 +5,7 @@ import hmac
 import json
 import math
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
@@ -17,11 +18,13 @@ INCOMING_DIR = DATA_DIR / ".incoming"
 UPLOAD_TOKEN = os.environ.get("AURORA_UPLOAD_TOKEN", "")
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 EXPORT_TABLES = {"city_summary", "city_yearly", "city_recent_daily", "forecast_latest", "model_skill"}
+# The daily job runs every 24 hours, so an export older than this means a run was missed.
+STALE_AFTER_HOURS = 30
 
 app = FastAPI(
     title="Aurora API",
     description="Climate and extreme weather data for the Aurora dashboard.",
-    version="0.1.0",
+    version="1.0.0",
     root_path=os.environ.get("AURORA_ROOT_PATH", ""),
 )
 
@@ -60,11 +63,15 @@ def city_rows(table: str, location_id: int, order_by: str) -> list[dict]:
 
 @app.get("/health")
 def health() -> dict:
-    """Report when the data was exported and how current it is."""
-    manifest = DATA_DIR / "manifest.json"
-    if not manifest.exists():
+    """Report when the data was exported, how old it is and whether it is still fresh."""
+    manifest_path = DATA_DIR / "manifest.json"
+    if not manifest_path.exists():
         raise HTTPException(status_code=503, detail="No export has been loaded yet")
-    return {"status": "ok", **json.loads(manifest.read_text(encoding="utf-8"))}
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    exported = datetime.fromisoformat(manifest["exported_at"])
+    age_hours = round((datetime.now(UTC) - exported).total_seconds() / 3600, 1)
+    status = "ok" if age_hours <= STALE_AFTER_HOURS else "stale"
+    return {"status": status, "age_hours": age_hours, "stale_after_hours": STALE_AFTER_HOURS, **manifest}
 
 
 @app.get("/cities")
