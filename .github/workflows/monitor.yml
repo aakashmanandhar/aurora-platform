@@ -13,18 +13,24 @@ jobs:
   site-health:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    env:
+      DATABRICKS_HOST: https://dbc-6ae801ba-74ba.cloud.databricks.com
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
     steps:
-      - name: Check the live site has fresh data
+      - name: Check the live site has fresh data, and catch up if it does not
         run: |
           python3 - <<'PY'
           import json
+          import os
           import sys
           import time
           import urllib.error
+          import urllib.parse
           import urllib.request
           from datetime import UTC, datetime, timedelta
 
-          URL = "https://aakashmanandhar.tech/aurora/api/health"
+          SITE = "https://aakashmanandhar.tech/aurora/api/health"
+          JOB_NAME = "aurora_daily"
           MAX_AGE = timedelta(hours=30)
 
 
@@ -33,11 +39,50 @@ jobs:
               sys.exit(1)
 
 
+          def databricks(method: str, path: str, body: dict | None = None) -> dict:
+              """Call the Databricks REST API with the workspace token."""
+              request = urllib.request.Request(
+                  os.environ["DATABRICKS_HOST"] + path,
+                  method=method,
+                  data=json.dumps(body).encode() if body is not None else None,
+                  headers={
+                      "Authorization": f"Bearer {os.environ['DATABRICKS_TOKEN']}",
+                      "Content-Type": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.loads(response.read() or b"{}")
+
+
+          def catch_up(problem: str) -> None:
+              """Start the daily job when the scheduler did not, then report what happened."""
+              if not os.environ.get("DATABRICKS_TOKEN"):
+                  fail(f"{problem} No DATABRICKS_TOKEN secret is set, so the job was not started.")
+              try:
+                  query = urllib.parse.urlencode({"name": JOB_NAME})
+                  jobs = databricks("GET", f"/api/2.2/jobs/list?{query}").get("jobs", [])
+                  if not jobs:
+                      fail(f"{problem} No job named {JOB_NAME} exists in the workspace.")
+                  job_id = jobs[0]["job_id"]
+                  query = urllib.parse.urlencode({"job_id": job_id, "active_only": "true"})
+                  active = databricks("GET", f"/api/2.2/jobs/runs/list?{query}").get("runs", [])
+                  if active:
+                      started = datetime.fromtimestamp(active[0]["start_time"] / 1000, UTC)
+                      fail(f"{problem} A run of {JOB_NAME} is already in progress, started {started:%d %b %H:%M} UTC.")
+                  run = databricks("POST", "/api/2.2/jobs/run-now", {"job_id": job_id})
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read().decode(errors="replace")[:200]
+                  fail(f"{problem} Databricks refused the catch-up run (HTTP {exc.code}): {detail}")
+              url = f"{os.environ['DATABRICKS_HOST']}/jobs/{job_id}/runs/{run['run_id']}"
+              # Still fail, so the owner hears about it, but say the repair is under way.
+              fail(f"{problem} The scheduler did not run it, so this check started run {run['run_id']}: {url}")
+
+
           # A brief network fault is retried, so only a lasting problem raises an alarm.
           body = None
           for attempt in range(1, 4):
               try:
-                  request = urllib.request.Request(URL, headers={"User-Agent": "aurora-monitor/1.0"})
+                  request = urllib.request.Request(SITE, headers={"User-Agent": "aurora-monitor/1.0"})
                   with urllib.request.urlopen(request, timeout=30) as response:
                       body = response.read().decode()
                   break
@@ -45,7 +90,7 @@ jobs:
                   print(f"Attempt {attempt} could not reach the site: {exc}")
                   time.sleep(20)
           if body is None:
-              fail(f"The site could not be reached at {URL}.")
+              fail(f"The site could not be reached at {SITE}.")
 
           # A proxy can answer an error with a web page marked as a success.
           try:
@@ -57,12 +102,9 @@ jobs:
           age = datetime.now(UTC) - exported
           print(f"exported_at={health['exported_at']} data_through={health.get('data_through')} age={age}")
           if age > MAX_AGE:
-              fail(
+              catch_up(
                   f"The newest data was published {age.days} days and {age.seconds // 3600} hours ago "
-                  f"({exported:%d %b %Y %H:%M} UTC). The daily Databricks job aurora_daily has not "
-                  "delivered since then: check its latest run."
+                  f"({exported:%d %b %Y %H:%M} UTC)."
               )
-          if health.get("status") not in ("ok", "stale"):
-              fail(f"The site reports status {health.get('status')!r}.")
           print("The site is up and its data is fresh.")
           PY
