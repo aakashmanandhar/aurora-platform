@@ -38,7 +38,7 @@ const SECTIONS: { icon: LucideIcon; title: string; summary: string; points: [str
     points: [
       ['Source', 'The Open-Meteo Historical Weather API, which is built on ERA5 reanalysis: a physically consistent reconstruction of past weather. City coordinates and elevation come from its geocoding API.'],
       ['What is collected', 'Five daily values per city: mean, highest and lowest temperature, total precipitation and the strongest wind gust. That is about 31,700 days per city.'],
-      ['Working within limits', 'The free tier allows about 10,000 weighted calls a day, and one city\'s full history costs about 1,130. The pipeline therefore loads four new cities a day and refreshes the rest with a cheap 14-day request.'],
+      ['Working within limits', 'The free tier allows about 10,000 weighted calls a day, and one city\'s full history costs about 1,130. The pipeline therefore loads four new cities a day and refreshes the rest with a cheap 14-day request, reaching further back on its own after a missed day so no gap is left behind.'],
       ['Licence', 'Open-Meteo data is published under CC BY 4.0 and is credited on every page.'],
     ],
   },

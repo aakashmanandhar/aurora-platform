@@ -93,12 +93,12 @@ def fetch(loc: dict, start: str, end: str) -> dict:
     raise FetchError(f"location {loc['id']}: {reason}")
 
 
-def locations_with_history(spark: SparkSession, catalog: str, history_start: str) -> set[int]:
-    """Ask silver which locations already hold data reaching back to the history start."""
+def locations_with_history(spark: SparkSession, catalog: str, history_start: str) -> dict[int, date]:
+    """Return each location with full history, mapped to the newest day already stored for it."""
     try:
         rows = spark.sql(
             f"""
-            SELECT location_id
+            SELECT location_id, max(weather_date) AS latest
             FROM {catalog}.silver.weather_daily
             GROUP BY location_id
             HAVING min(weather_date) <= date_add(DATE'{history_start}', 31)
@@ -106,8 +106,20 @@ def locations_with_history(spark: SparkSession, catalog: str, history_start: str
         ).collect()
     except AnalysisException:
         print("Silver table not found: treating every location as new.")
-        return set()
-    return {int(r["location_id"]) for r in rows}
+        return {}
+    return {int(r["location_id"]): r["latest"] for r in rows}
+
+
+def refresh_start(latest: date, end_date: date, lookback_days: int, max_gap_days: int) -> date:
+    """First day to request for a location that already has history.
+
+    Normally the last `lookback_days`, so late corrections in the archive are picked up.
+    After missed runs it reaches back to the day after the newest stored day, so a gap of
+    any length fills itself; `max_gap_days` only bounds the size of one request.
+    """
+    usual = end_date - timedelta(days=lookback_days)
+    after_gap = latest + timedelta(days=1)
+    return max(min(usual, after_gap), end_date - timedelta(days=max_gap_days))
 
 
 def land(out_dir: str, loc: dict, start: str, end: str, run_ts: str, payload: dict) -> None:
@@ -131,12 +143,12 @@ def main() -> None:
     parser.add_argument("--catalog", required=True)
     parser.add_argument("--history-start", default="1940-01-01")
     parser.add_argument("--lookback-days", type=int, default=14)
+    parser.add_argument("--max-gap-days", type=int, default=366)
     parser.add_argument("--max-backfills", type=int, default=4)
     args = parser.parse_args()
 
     end_date = datetime.now(UTC).date() - timedelta(days=ARCHIVE_LAG_DAYS)
     end = end_date.isoformat()
-    recent_start = (end_date - timedelta(days=args.lookback_days)).isoformat()
     date.fromisoformat(args.history_start)  # fail early on a malformed date
 
     run_ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -154,8 +166,9 @@ def main() -> None:
     # One city that cannot be reached must not hold back the other cities.
     updated, failed = 0, []
     for i, loc in enumerate(current):
+        start = refresh_start(known[loc["id"]], end_date, args.lookback_days, args.max_gap_days).isoformat()
         try:
-            payload = fetch(loc, recent_start, end)
+            payload = fetch(loc, start, end)
         except RateLimitError as exc:
             print(f"Daily refresh stopped by an API limit: {exc}")
             failed.extend(x["id"] for x in current[i:])
@@ -164,7 +177,7 @@ def main() -> None:
             print(f"Skipping this city today: {exc}")
             failed.append(loc["id"])
             continue
-        land(out_dir, loc, recent_start, end, run_ts, payload)
+        land(out_dir, loc, start, end, run_ts, payload)
         updated += 1
         time.sleep(1)
     if current and updated == 0:
