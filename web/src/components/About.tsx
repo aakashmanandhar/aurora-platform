@@ -99,7 +99,7 @@ const SECTIONS: { icon: LucideIcon; title: string; summary: string; points: [str
       ['Two environments', 'Development and production are separate Unity Catalog catalogs built from the same code. Development uses a short city list and paused schedules, and cannot write to the live site.'],
       ['Infrastructure as code', 'Schemas and volumes are managed with Terraform, one workspace per environment.'],
       ['Orchestration', 'One job runs every day at 05:30 UTC: ingest, pipeline, dbt, scoring, export and delivery, in that order. Each stage retries once after ten minutes, a city the API cannot reach is skipped rather than holding back the rest, and a failure that persists stops the chain.'],
-      ['Monitoring and alerts', 'Two independent alarms. Databricks sends an email when any stage of the daily job fails. A separate scheduled GitHub workflow reads the live site from outside every morning and fails if the data is more than 30 hours old or the reply is not genuine API output. If the data is ever late, the dashboard says so instead of presenting old figures as current.'],
+      ['Monitoring and alerts', 'Two independent alarms. Databricks sends an email when any stage of the daily job fails. A separate scheduled GitHub workflow reads the live site from outside every morning and fails if the data is more than 30 hours old or the reply is not genuine API output. If the data is late, it starts the daily job itself through the Databricks API, and the dashboard says the figures are late instead of presenting them as current.'],
       ['Secrets', 'Tokens live in a Databricks secret scope and in GitHub secrets, never in the repository.'],
     ],
   },
