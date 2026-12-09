@@ -93,33 +93,53 @@ def fetch(loc: dict, start: str, end: str) -> dict:
     raise FetchError(f"location {loc['id']}: {reason}")
 
 
-def locations_with_history(spark: SparkSession, catalog: str, history_start: str) -> dict[int, date]:
-    """Return each location with full history, mapped to the newest day already stored for it."""
+def locations_with_history(
+    spark: SparkSession, catalog: str, history_start: str, max_gap_days: int
+) -> dict[int, date]:
+    """Return each location with full history, mapped to the first day it is missing.
+
+    That is the earliest hole in the last `max_gap_days`, or the day after its newest
+    stored day when there is no hole, so missed runs are filled wherever they fall.
+    """
     try:
         rows = spark.sql(
             f"""
-            SELECT location_id, max(weather_date) AS latest
-            FROM {catalog}.silver.weather_daily
-            GROUP BY location_id
-            HAVING min(weather_date) <= date_add(DATE'{history_start}', 31)
+            WITH full_history AS (
+                SELECT location_id
+                FROM {catalog}.silver.weather_daily
+                GROUP BY location_id
+                HAVING min(weather_date) <= date_add(DATE'{history_start}', 31)
+            ),
+            recent AS (
+                SELECT
+                    location_id,
+                    weather_date,
+                    lead(weather_date) OVER (PARTITION BY location_id ORDER BY weather_date) AS next_date
+                FROM {catalog}.silver.weather_daily
+                WHERE weather_date >= date_sub(current_date(), {max_gap_days})
+            )
+            SELECT h.location_id, date_add(min(r.weather_date), 1) AS first_missing
+            FROM full_history h
+            JOIN recent r ON r.location_id = h.location_id
+            WHERE r.next_date IS NULL OR datediff(r.next_date, r.weather_date) > 1
+            GROUP BY h.location_id
             """
         ).collect()
     except AnalysisException:
         print("Silver table not found: treating every location as new.")
         return {}
-    return {int(r["location_id"]): r["latest"] for r in rows}
+    return {int(r["location_id"]): r["first_missing"] for r in rows}
 
 
-def refresh_start(latest: date, end_date: date, lookback_days: int, max_gap_days: int) -> date:
+def refresh_start(first_missing: date, end_date: date, lookback_days: int, max_gap_days: int) -> date:
     """First day to request for a location that already has history.
 
     Normally the last `lookback_days`, so late corrections in the archive are picked up.
-    After missed runs it reaches back to the day after the newest stored day, so a gap of
-    any length fills itself; `max_gap_days` only bounds the size of one request.
+    If a day is missing further back, it starts there, so a gap of any length fills
+    itself; `max_gap_days` only bounds the size of one request.
     """
     usual = end_date - timedelta(days=lookback_days)
-    after_gap = latest + timedelta(days=1)
-    return max(min(usual, after_gap), end_date - timedelta(days=max_gap_days))
+    return max(min(usual, first_missing), end_date - timedelta(days=max_gap_days))
 
 
 def land(out_dir: str, loc: dict, start: str, end: str, run_ts: str, payload: dict) -> None:
@@ -157,7 +177,7 @@ def main() -> None:
 
     spark = SparkSession.builder.getOrCreate()
     locations = latest_locations(args.landing)
-    known = locations_with_history(spark, args.catalog, args.history_start)
+    known = locations_with_history(spark, args.catalog, args.history_start, args.max_gap_days)
     current = [loc for loc in locations if loc["id"] in known]
     new = [loc for loc in locations if loc["id"] not in known]
     print(f"{len(current)} locations have history, {len(new)} need a backfill")
