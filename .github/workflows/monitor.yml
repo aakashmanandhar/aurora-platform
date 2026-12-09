@@ -2,36 +2,67 @@ name: Monitor
 
 on:
   schedule:
+    # 08:00 UTC, two and a half hours after the daily Databricks job starts.
     - cron: "0 8 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   site-health:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - name: Check the live site has fresh data
         run: |
           python3 - <<'PY'
           import json
           import sys
+          import time
+          import urllib.error
           import urllib.request
           from datetime import UTC, datetime, timedelta
 
           URL = "https://aakashmanandhar.tech/aurora/api/health"
-          request = urllib.request.Request(URL, headers={"User-Agent": "aurora-monitor/1.0"})
-          with urllib.request.urlopen(request, timeout=30) as response:
-              body = response.read().decode()
+          MAX_AGE = timedelta(hours=30)
+
+
+          def fail(message: str) -> None:
+              print(f"::error title=Aurora site check failed::{message}")
+              sys.exit(1)
+
+
+          # A brief network fault is retried, so only a lasting problem raises an alarm.
+          body = None
+          for attempt in range(1, 4):
+              try:
+                  request = urllib.request.Request(URL, headers={"User-Agent": "aurora-monitor/1.0"})
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      body = response.read().decode()
+                  break
+              except (urllib.error.URLError, TimeoutError) as exc:
+                  print(f"Attempt {attempt} could not reach the site: {exc}")
+                  time.sleep(20)
+          if body is None:
+              fail(f"The site could not be reached at {URL}.")
 
           # A proxy can answer an error with a web page marked as a success.
           try:
               health = json.loads(body)
           except ValueError:
-              sys.exit(f"The site did not answer with JSON: {body[:120]!r}")
+              fail(f"The site did not answer with JSON: {body[:120]!r}")
 
-          age = datetime.now(UTC) - datetime.fromisoformat(health["exported_at"])
-          print(f"status={health['status']} data_through={health['data_through']} exported {age} ago")
-          if health["status"] != "ok":
-              sys.exit("The site reports a problem.")
-          if age > timedelta(hours=30):
-              sys.exit(f"The newest export is {age} old. The daily run may have failed.")
+          exported = datetime.fromisoformat(health["exported_at"])
+          age = datetime.now(UTC) - exported
+          print(f"exported_at={health['exported_at']} data_through={health.get('data_through')} age={age}")
+          if age > MAX_AGE:
+              fail(
+                  f"The newest data was published {age.days} days and {age.seconds // 3600} hours ago "
+                  f"({exported:%d %b %Y %H:%M} UTC). The daily Databricks job aurora_daily has not "
+                  "delivered since then: check its latest run."
+              )
+          if health.get("status") not in ("ok", "stale"):
+              fail(f"The site reports status {health.get('status')!r}.")
+          print("The site is up and its data is fresh.")
           PY

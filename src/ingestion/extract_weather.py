@@ -28,8 +28,12 @@ DAILY_VARS = [
 ARCHIVE_LAG_DAYS = 6
 
 
-class RateLimitError(RuntimeError):
-    """The API refused a request because a call limit was reached."""
+class FetchError(RuntimeError):
+    """A location could not be fetched after several attempts."""
+
+
+class RateLimitError(FetchError):
+    """The API refused a request because an hourly or daily call limit was reached."""
 
 
 def latest_locations(landing: str) -> list[dict]:
@@ -50,7 +54,11 @@ def rate_limit_reason(response: requests.Response) -> str:
 
 
 def fetch(loc: dict, start: str, end: str) -> dict:
-    """Request daily weather for one location, waiting out per-minute limits only."""
+    """Request daily weather for one location.
+
+    Per-minute limits, server errors and network faults are retried with a pause.
+    Hourly and daily limits will not clear during a run, so they stop at once.
+    """
     params = {
         "latitude": loc["latitude"],
         "longitude": loc["longitude"],
@@ -60,19 +68,29 @@ def fetch(loc: dict, start: str, end: str) -> dict:
         "timezone": "auto",
     }
     reason = "unknown"
-    for attempt in range(4):
-        r = requests.get(ARCHIVE, params=params, timeout=120)
+    for attempt in range(1, 5):
+        try:
+            r = requests.get(ARCHIVE, params=params, timeout=120)
+        except requests.RequestException as exc:
+            reason = f"network error: {exc}"
+            print(f"Location {loc['id']}, attempt {attempt}: {reason}")
+            time.sleep(15 * attempt)
+            continue
         if r.status_code == 429:
             reason = rate_limit_reason(r)
-            print(f"Rate limited for location {loc['id']} (attempt {attempt + 1}): {reason}")
+            print(f"Rate limited for location {loc['id']} (attempt {attempt}): {reason}")
             if "minutely" not in reason.lower():
-                # Hourly and daily limits will not clear during a job run, so stop now.
-                break
+                raise RateLimitError(f"location {loc['id']}: {reason}")
             time.sleep(60)
+            continue
+        if r.status_code >= 500:
+            reason = f"HTTP {r.status_code}"
+            print(f"Location {loc['id']}, attempt {attempt}: server error {r.status_code}")
+            time.sleep(15 * attempt)
             continue
         r.raise_for_status()
         return r.json()
-    raise RateLimitError(f"location {loc['id']}: {reason}")
+    raise FetchError(f"location {loc['id']}: {reason}")
 
 
 def locations_with_history(spark: SparkSession, catalog: str, history_start: str) -> set[int]:
@@ -133,22 +151,40 @@ def main() -> None:
     print(f"{len(current)} locations have history, {len(new)} need a backfill")
 
     # Cheap updates first, so a backfill hitting a limit cannot block the daily refresh.
-    for loc in current:
-        land(out_dir, loc, recent_start, end, run_ts, fetch(loc, recent_start, end))
+    # One city that cannot be reached must not hold back the other cities.
+    updated, failed = 0, []
+    for i, loc in enumerate(current):
+        try:
+            payload = fetch(loc, recent_start, end)
+        except RateLimitError as exc:
+            print(f"Daily refresh stopped by an API limit: {exc}")
+            failed.extend(x["id"] for x in current[i:])
+            break
+        except FetchError as exc:
+            print(f"Skipping this city today: {exc}")
+            failed.append(loc["id"])
+            continue
+        land(out_dir, loc, recent_start, end, run_ts, payload)
+        updated += 1
         time.sleep(1)
+    if current and updated == 0:
+        # Nothing new arrived, so fail loudly instead of publishing yesterday's data as today's.
+        raise RuntimeError(f"No city could be refreshed. Failed: {failed}")
+    if failed:
+        print(f"Refreshed {updated} of {len(current)} cities. Retried tomorrow: {failed}")
 
     done = 0
     for loc in new[: args.max_backfills]:
         try:
             payload = fetch(loc, args.history_start, end)
-        except RateLimitError as exc:
+        except FetchError as exc:
             print(f"Backfill paused: {exc}")
             break
         land(out_dir, loc, args.history_start, end, run_ts, payload)
         done += 1
         time.sleep(1)
 
-    print(f"Done: {len(current)} updated, {done} backfilled, {len(new) - done} still waiting")
+    print(f"Done: {updated} updated, {done} backfilled, {len(new) - done} still waiting")
 
 
 if __name__ == "__main__":

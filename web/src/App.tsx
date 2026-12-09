@@ -1,8 +1,8 @@
 import { CloudOff, Hourglass, LoaderCircle } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { About } from './components/About'
 import { CityHeader } from './components/CityHeader'
+import { Credits } from './components/Credits'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ForecastCard } from './components/ForecastCard'
 import { HistoryCard } from './components/HistoryCard'
@@ -10,8 +10,12 @@ import { ModelCard } from './components/ModelCard'
 import { Notice } from './components/Notice'
 import { PendingCity } from './components/PendingCity'
 import { Sidebar } from './components/Sidebar'
+import { StaleNotice } from './components/StaleNotice'
 import { useCities } from './lib/api'
 import { useHashView } from './lib/useHashView'
+
+// The About view is read by fewer visitors, so its code loads only when it is opened.
+const About = lazy(() => import('./components/About').then((m) => ({ default: m.About })))
 
 export default function App() {
   const cities = useCities()
@@ -45,7 +49,18 @@ export default function App() {
 
   let content: ReactNode
   if (view === 'about') {
-    content = <About />
+    content = (
+      <Suspense
+        fallback={
+          <Notice
+            icon={<LoaderCircle className="size-5 motion-safe:animate-spin" aria-hidden="true" />}
+            title="Loading"
+          />
+        }
+      >
+        <About />
+      </Suspense>
+    )
   } else if (cities.isPending) {
     content = (
       <Notice
@@ -73,6 +88,7 @@ export default function App() {
   } else {
     content = (
       <>
+        <StaleNotice />
         <CityHeader city={selected} cities={cities.data} onSelect={chooseCity} />
         {selected.has_history ? (
           <>
@@ -97,6 +113,12 @@ export default function App() {
           <ErrorBoundary key={`${view}-${selectedId ?? 'none'}`}>{content}</ErrorBoundary>
         </div>
       </main>
+      {/* On wide screens the credits sit at the foot of the side rail instead. */}
+      <footer className="bg-night px-4 py-6 text-white sm:px-6 lg:hidden">
+        <div className="mx-auto max-w-7xl">
+          <Credits />
+        </div>
+      </footer>
     </div>
   )
 }
