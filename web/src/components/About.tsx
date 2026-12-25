@@ -56,12 +56,12 @@ const SECTIONS: { icon: LucideIcon; title: string; summary: string; points: [str
   {
     icon: Table2,
     title: 'Modelling and data quality',
-    summary: 'A star schema built with dbt, with 25 automated tests on every run.',
+    summary: 'A star schema built with dbt, with 26 automated tests on every run.',
     points: [
       ['Star schema', 'Two dimensions (location and date) and a daily weather fact table, built incrementally with MERGE and stored with liquid clustering on city and date.'],
       ['Climate baseline', 'For every city and day of the year, the 1961 to 1990 average, spread and 90th percentile, smoothed over a 15-day window. This is the "usual" that everything is compared with.'],
       ['Anomalies', 'Each day is expressed as degrees above or below its baseline, with flags for hot days and for warm spells of three or more hot days in a row.'],
-      ['Tests', 'Uniqueness, not-null and relationship tests on every key, plus a custom test for duplicate facts. A failing test stops the run before anything is published.'],
+      ['Tests', 'Uniqueness, not-null and relationship tests on every key, plus custom tests for duplicate facts and for a city listed twice. A failing test stops the run before anything is published.'],
     ],
   },
   {
@@ -166,7 +166,7 @@ export function About() {
       <dl className="grid grid-cols-2 gap-4 @4xl:grid-cols-4">
         <Figure label="Cities loaded" value={total ? `${ready} of ${total}` : 'Loading'} />
         <Figure label="Daily weather records" value={records ? `About ${records.toLocaleString('en-GB')}` : 'Loading'} />
-        <Figure label="Automated data tests" value="25 on every run" />
+        <Figure label="Automated data tests" value="26 on every run" />
         <Figure
           label="Last updated"
           value={health.data ? formatDate(health.data.exported_at.slice(0, 10)) : 'Daily at 05:30 UTC'}
