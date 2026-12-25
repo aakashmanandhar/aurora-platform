@@ -2,10 +2,12 @@ version: 2
 
 models:
   - name: dim_location
-    description: One row per city.
+    description: One row per location the geocoder has returned; is_listed marks the one shown for each city.
     columns:
       - name: location_id
         data_tests: [unique, not_null]
+      - name: is_listed
+        description: True for the entry with the newest weather among locations sharing a city and country.
 
   - name: dim_date
     description: One row per calendar day.

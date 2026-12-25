@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import glob
 import json
 import os
 import time
@@ -14,27 +13,12 @@ import requests
 GEOCODER = "https://geocoding-api.open-meteo.com/v1/search"
 
 
-def first_ids(landing: str) -> dict[tuple[str, str], int]:
-    """The location ID each requested city was first given, across every earlier run.
-
-    That first ID is the one its weather history was loaded under.
-    """
-    first: dict[tuple[str, str], int] = {}
-    for path in sorted(glob.glob(os.path.join(landing, "locations", "locations_*.json"))):
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                if line.strip():
-                    r = json.loads(line)
-                    first.setdefault((r["requested_city"], r["requested_country_code"]), int(r["id"]))
-    return first
-
-
-def geocode(city: str, country_code: str, known_id: int | None = None) -> dict | None:
+def geocode(city: str, country_code: str, pinned_id: int | None = None) -> dict | None:
     """Return the match for a city within the given country.
 
-    A city keeps the ID it was first given, as long as the geocoder still returns it,
-    because the geocoder can reorder near-identical matches (Singapore has two) and a
-    new ID would orphan the city's history. Otherwise the most populous match wins.
+    The city list can pin a location_id for a city the geocoder is unsure about
+    (Singapore has two near-identical entries whose order changes), so the city never
+    moves to a new ID and loses its history. Otherwise the most populous match wins.
     """
     r = requests.get(
         GEOCODER,
@@ -45,9 +29,11 @@ def geocode(city: str, country_code: str, known_id: int | None = None) -> dict |
     hits = [h for h in r.json().get("results", []) if h.get("country_code") == country_code]
     if not hits:
         return None
-    same = [h for h in hits if h.get("id") == known_id]
-    if same:
-        return same[0]
+    if pinned_id is not None:
+        pinned = [h for h in hits if h.get("id") == pinned_id]
+        if pinned:
+            return pinned[0]
+        print(f"Pinned ID {pinned_id} for {city} was not returned; using the top match instead.")
     return max(hits, key=lambda h: (h.get("population") or 0, -int(h.get("id") or 0)))
 
 
@@ -60,10 +46,10 @@ def main() -> None:
     with open(args.locations, encoding="utf-8") as f:
         cities = list(csv.DictReader(f))
 
-    known = first_ids(args.landing)
     records, missing = [], []
     for row in cities:
-        match = geocode(row["city"], row["country_code"], known.get((row["city"], row["country_code"])))
+        pinned = int(row["location_id"]) if (row.get("location_id") or "").strip() else None
+        match = geocode(row["city"], row["country_code"], pinned)
         if match is None:
             missing.append(row)
             continue

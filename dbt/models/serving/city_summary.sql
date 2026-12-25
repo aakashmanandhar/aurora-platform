@@ -41,3 +41,5 @@ select
 from {{ ref('dim_location') }} l
 left join bounds b on b.location_id = l.location_id
 left join stats s  on s.location_id = l.location_id
+-- A city the geocoder returned under two IDs is listed once, under the current one.
+where l.is_listed

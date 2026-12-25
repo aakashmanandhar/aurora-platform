@@ -1,27 +1,22 @@
--- One row per city on the dashboard.
+-- One row per location the geocoder has ever returned, so every fact keeps its city.
 -- The geocoder can hand a city a different ID on a later run (Singapore has two
--- near-identical entries). A location with no weather that shares its name and
--- country with a location that has weather is that kind of duplicate, so it is left out.
-with locations as (
-    select * from {{ source('silver', 'locations') }}
+-- near-identical entries). is_listed marks, for each city and country, the one entry
+-- with the newest weather: the dashboard lists only those, so no city appears twice.
+with weather as (
+    select location_id, max(weather_date) as latest_date, count(*) as days
+    from {{ source('silver', 'weather_daily') }}
+    group by location_id
 ),
 
-with_weather as (
-    select distinct location_id from {{ source('silver', 'weather_daily') }}
-),
-
-kept as (
-    select l.*
-    from locations l
-    where l.location_id in (select location_id from with_weather)
-       or not exists (
-            select 1
-            from locations other
-            join with_weather w on w.location_id = other.location_id
-            where other.city = l.city
-              and other.country_code = l.country_code
-              and other.location_id <> l.location_id
-       )
+ranked as (
+    select
+        l.*,
+        row_number() over (
+            partition by l.city, l.country_code
+            order by w.latest_date desc nulls last, w.days desc nulls last, l.location_id
+        ) as rank_in_city
+    from {{ source('silver', 'locations') }} l
+    left join weather w on w.location_id = l.location_id
 )
 
 select
@@ -40,5 +35,6 @@ select
         when abs(latitude) < 23.5 then 'Tropical'
         when abs(latitude) < 66.5 then 'Temperate'
         else 'Polar'
-    end as latitude_band
-from kept
+    end as latitude_band,
+    rank_in_city = 1 as is_listed
+from ranked
